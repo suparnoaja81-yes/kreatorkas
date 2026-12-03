@@ -1,0 +1,19 @@
+{
+  "name": "KreatorKas — Keuangan Bisnis Kreator & Affiliate",
+  "short_name": "KreatorKas",
+  "description": "Pencatatan keuangan bisnis konten kreator multi-platform (FB Pro MK, Fanspage, IG, TikTok, YouTube) & Shopee/TikTok Affiliate.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#059669",
+  "orientation": "portrait-primary",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

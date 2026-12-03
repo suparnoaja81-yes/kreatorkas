@@ -1,0 +1,363 @@
+// Schema siap pakai untuk Cloud PostgreSQL (Supabase / Neon) — Akses Laptop & HP Sinkron
+// Untuk deploy ke Supabase: salin isi file ini menimpa prisma/schema.prisma lalu jalankan `npx prisma db push`
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  workspaces   Workspace[]
+}
+
+model Workspace {
+  id             String   @id @default(cuid())
+  name           String
+  ownerId        String
+  owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  baseCurrency   String   @default("IDR")
+  defaultUsdRate Decimal  @default(16000) @db.Decimal(18, 6)
+  taxScheme      String   @default("UMKM_05")
+  customTaxRate  Decimal  @default(0.5) @db.Decimal(8, 4)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  wallets              Wallet[]
+  payoutAccounts       PayoutAccount[]
+  channels             Channel[]
+  affiliateAccounts    AffiliateAccount[]
+  categories           Category[]
+  sampleProducts       SampleProduct[]
+  platformPayouts      PlatformPayout[]
+  payoutSettlements    PayoutSettlement[]
+  affiliateCommissions AffiliateCommission[]
+  transactions         Transaction[]
+  subscriptions        Subscription[]
+  fixedAssets          FixedAsset[]
+  taxWithholdings      TaxWithholding[]
+  profitEnvelopes      ProfitEnvelope[]
+}
+
+model Wallet {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name            String
+  bankName        String?
+  accountLast4    String?
+  walletType      String    @default("BANK_LOCAL")
+  currency        String    @default("IDR")
+  initialBalance  Decimal   @default(0) @db.Decimal(18, 2)
+  currentBalance  Decimal   @default(0) @db.Decimal(18, 2)
+  isLiability     Boolean   @default(false)
+  isPrimaryPayout Boolean   @default(false)
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  payoutAccounts     PayoutAccount[]
+  primaryAffiliates  AffiliateAccount[] @relation("PrimaryAffiliateBank")
+  fallbackAffiliates AffiliateAccount[] @relation("FallbackAffiliateWallet")
+  payoutSettlements  PayoutSettlement[]
+  transactions       Transaction[]
+  subscriptions      Subscription[]
+}
+
+model PayoutAccount {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  provider            String    @default("META")
+  name                String
+  currency            String    @default("USD")
+  minThreshold        Decimal   @default(100) @db.Decimal(18, 2)
+  defaultTaxRate      Decimal   @default(10) @db.Decimal(8, 4)
+  destinationWalletId String?
+  destinationWallet   Wallet?   @relation(fields: [destinationWalletId], references: [id], onDelete: SetNull)
+  notes               String?
+  isActive            Boolean   @default(true)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  channels        Channel[]
+  platformPayouts PlatformPayout[]
+}
+
+model Channel {
+  id                 String         @id @default(cuid())
+  workspaceId        String
+  workspace          Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  platformType       String
+  name               String
+  handle             String?
+  niche              String?
+  monetizationStatus String         @default("NOT_MONETIZED")
+  payoutAccountId    String?
+  payoutAccount      PayoutAccount? @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
+  isActive           Boolean        @default(true)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  subIdMappings        SubIdMapping[]
+  sampleProducts       SampleProduct[]
+  platformPayouts      PlatformPayout[]
+  affiliateCommissions AffiliateCommission[]
+  transactions         Transaction[]
+}
+
+model AffiliateAccount {
+  id                     String    @id @default(cuid())
+  workspaceId            String
+  workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  networkType            String
+  accountName            String
+  hasNpwp                Boolean   @default(true)
+  defaultTaxRate         Decimal   @default(2.5) @db.Decimal(8, 4)
+  primaryBankWalletId    String?
+  primaryBankWallet      Wallet?   @relation("PrimaryAffiliateBank", fields: [primaryBankWalletId], references: [id], onDelete: SetNull)
+  fallbackEwalletId      String?
+  fallbackEwallet        Wallet?   @relation("FallbackAffiliateWallet", fields: [fallbackEwalletId], references: [id], onDelete: SetNull)
+  withdrawableBalanceIdr Decimal   @default(0) @db.Decimal(18, 2)
+  isActive               Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  subIdMappings        SubIdMapping[]
+  platformPayouts      PlatformPayout[]
+  affiliateCommissions AffiliateCommission[]
+}
+
+model SubIdMapping {
+  id                 String           @id @default(cuid())
+  affiliateAccountId String
+  affiliateAccount   AffiliateAccount @relation(fields: [affiliateAccountId], references: [id], onDelete: Cascade)
+  subIdCode          String
+  channelId          String?
+  channel            Channel?         @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  label              String?
+  createdAt          DateTime         @default(now())
+
+  @@unique([affiliateAccountId, subIdCode])
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  type        String
+  group       String
+  color       String    @default("#10b981")
+  isSystem    Boolean   @default(false)
+  isActive    Boolean   @default(true)
+
+  transactions  Transaction[]
+  subscriptions Subscription[]
+}
+
+model SampleProduct {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name                String
+  marketplace         String    @default("SHOPEE")
+  acquisitionType     String    @default("PURCHASED")
+  productUrl          String?
+  skuRef              String?
+  niche               String?
+  purchaseCostIdr     Decimal   @default(0) @db.Decimal(18, 2)
+  shippingCostIdr     Decimal   @default(0) @db.Decimal(18, 2)
+  prelovedRecoveryIdr Decimal   @default(0) @db.Decimal(18, 2)
+  status              String    @default("ACTIVE_FILMING")
+  targetChannelId     String?
+  targetChannel       Channel?  @relation(fields: [targetChannelId], references: [id], onDelete: SetNull)
+  acquiredAt          DateTime  @default(now())
+  notes               String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  affiliateCommissions AffiliateCommission[]
+  transactions         Transaction[]
+}
+
+model PlatformPayout {
+  id                  String            @id @default(cuid())
+  workspaceId         String
+  workspace           Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sourceType          String
+  title               String
+  payoutAccountId     String?
+  payoutAccount       PayoutAccount?    @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
+  channelId           String?
+  channel             Channel?          @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  affiliateAccountId  String?
+  affiliateAccount    AffiliateAccount? @relation(fields: [affiliateAccountId], references: [id], onDelete: SetNull)
+  earningPeriodStart  DateTime
+  earningPeriodEnd    DateTime
+  grossAmount         Decimal           @db.Decimal(18, 2)
+  currency            String            @default("USD")
+  estimatedFxRate     Decimal           @default(16000) @db.Decimal(18, 6)
+  estimatedIdr        Decimal           @db.Decimal(18, 2)
+  status              String            @default("ESTIMATED")
+  expectedPayoutDate  DateTime?
+  settlementId        String?
+  settlement          PayoutSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+  settledAllocatedIdr Decimal?          @db.Decimal(18, 2)
+  notes               String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+}
+
+model PayoutSettlement {
+  id                  String       @id @default(cuid())
+  workspaceId         String
+  workspace           Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  walletId            String
+  wallet              Wallet       @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  settledAt           DateTime     @default(now())
+  totalGrossOriginal  Decimal      @db.Decimal(18, 2)
+  currency            String       @default("USD")
+  taxWithheldOriginal Decimal      @default(0) @db.Decimal(18, 2)
+  taxWithheldIdr      Decimal      @default(0) @db.Decimal(18, 2)
+  bankWireFeeIdr      Decimal      @default(0) @db.Decimal(18, 2)
+  netReceivedIdr      Decimal      @db.Decimal(18, 2)
+  effectiveFxRate     Decimal      @default(1) @db.Decimal(18, 6)
+  fxGainLossIdr       Decimal      @default(0) @db.Decimal(18, 2)
+  bankReferenceNo     String?
+  notes               String?
+  transactionId       String?      @unique
+  transaction         Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  createdAt           DateTime     @default(now())
+
+  platformPayouts PlatformPayout[]
+  taxWithholdings TaxWithholding[]
+}
+
+model AffiliateCommission {
+  id                     String           @id @default(cuid())
+  workspaceId            String
+  workspace              Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  affiliateAccountId     String
+  affiliateAccount       AffiliateAccount @relation(fields: [affiliateAccountId], references: [id], onDelete: Cascade)
+  channelId              String?
+  channel                Channel?         @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  sampleProductId        String?
+  sampleProduct          SampleProduct?   @relation(fields: [sampleProductId], references: [id], onDelete: SetNull)
+  externalOrderId        String?
+  subId                  String?
+  productName            String
+  estimatedCommissionIdr Decimal          @default(0) @db.Decimal(18, 2)
+  validatedCommissionIdr Decimal          @default(0) @db.Decimal(18, 2)
+  status                 String           @default("ESTIMATED")
+  orderDate              DateTime         @default(now())
+  notes                  String?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+}
+
+model Transaction {
+  id               String         @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  walletId         String
+  wallet           Wallet         @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  transferPairId   String?
+  type             String
+  categoryId       String?
+  category         Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  channelId        String?
+  channel          Channel?       @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  sampleProductId  String?
+  sampleProduct    SampleProduct? @relation(fields: [sampleProductId], references: [id], onDelete: SetNull)
+  originalAmount   Decimal        @db.Decimal(18, 2)
+  originalCurrency String         @default("IDR")
+  exchangeRate     Decimal        @default(1) @db.Decimal(18, 6)
+  baseAmountIdr    Decimal        @db.Decimal(18, 2)
+  transactionDate  DateTime       @default(now())
+  description      String
+  notes            String?
+  attachmentUrl    String?
+  adPlatform       String?
+  adObjective      String?
+  isVoid           Boolean        @default(false)
+  voidReason       String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  settlement PayoutSettlement?
+}
+
+model Subscription {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name            String
+  categoryId      String?
+  category        Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  walletId        String?
+  wallet          Wallet?   @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  amount          Decimal   @db.Decimal(18, 2)
+  currency        String    @default("IDR")
+  billingCycle    String    @default("MONTHLY")
+  nextBillingDate DateTime
+  isActive        Boolean   @default(true)
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model FixedAsset {
+  id                     String    @id @default(cuid())
+  workspaceId            String
+  workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name                   String
+  purchaseDate           DateTime
+  purchaseCostIdr        Decimal   @db.Decimal(18, 2)
+  salvageValueIdr        Decimal   @default(0) @db.Decimal(18, 2)
+  usefulLifeMonths       Int       @default(24)
+  monthlyDepreciationIdr Decimal   @db.Decimal(18, 2)
+  warrantyUntil          DateTime?
+  status                 String    @default("ACTIVE")
+  notes                  String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+}
+
+model TaxWithholding {
+  id             String            @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  settlementId   String?
+  settlement     PayoutSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+  taxType        String
+  issuerName     String
+  taxYear        Int
+  grossAmountIdr Decimal           @db.Decimal(18, 2)
+  taxAmountIdr   Decimal           @db.Decimal(18, 2)
+  certificateUrl String?
+  notes          String?
+  createdAt      DateTime          @default(now())
+}
+
+model ProfitEnvelope {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name                String
+  code                String
+  allocationPercent   Decimal   @db.Decimal(8, 2)
+  allocatedBalanceIdr Decimal   @default(0) @db.Decimal(18, 2)
+  color               String    @default("#10b981")
+  updatedAt           DateTime  @updatedAt
+}
