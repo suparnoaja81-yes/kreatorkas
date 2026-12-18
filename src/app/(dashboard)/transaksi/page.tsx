@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { QuickAddModal } from "@/components/QuickAddModal";
+import { EditTransactionModal } from "@/components/EditTransactionModal";
 import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
 import { Modal } from "@/components/ui/Modal";
 import { AttachmentKind } from "@/lib/attachment";
@@ -16,11 +17,16 @@ import {
   Loader2,
   Megaphone,
   Eye,
+  Pencil,
 } from "lucide-react";
 
 interface TxItem {
   id: string;
   type: string;
+  transferPairId?: string | null;
+  originalAmount?: number;
+  originalCurrency?: string;
+  exchangeRate?: number;
   baseAmountIdr: number;
   transactionDate: string;
   description: string;
@@ -53,6 +59,7 @@ export default function TransaksiPage() {
   const [voidTarget, setVoidTarget] = useState<TxItem | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [voiding, setVoiding] = useState(false);
+  const [editTarget, setEditTarget] = useState<TxItem | null>(null);
   const [previewTarget, setPreviewTarget] = useState<TxItem | null>(null);
 
   const loadData = useCallback(async () => {
@@ -313,6 +320,16 @@ export default function TransaksiPage() {
                           <Eye className="w-3.5 h-3.5 sm:hidden" />
                         </button>
                       )}
+                      {!t.settlement && !t.transferPairId && (
+                        <button
+                          type="button"
+                          onClick={() => setEditTarget(t)}
+                          className="p-2 rounded-lg hover:bg-sky-500/15 text-slate-400 hover:text-sky-300 transition"
+                          title="Edit Transaksi"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
                       {!t.settlement && (
                         <button
                           type="button"
@@ -337,6 +354,13 @@ export default function TransaksiPage() {
         open={quickOpen}
         onClose={() => setQuickOpen(false)}
         defaultTab={quickTab}
+        onSuccess={loadData}
+      />
+
+      {/* Edit Transaction Modal */}
+      <EditTransactionModal
+        transaction={editTarget}
+        onClose={() => setEditTarget(null)}
         onSuccess={loadData}
       />
 
