@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { jsonError, requireAuth, serializeDecimals } from "@/lib/api";
 import { toDecimal } from "@/lib/money";
+import { normalizeTransactionAttachment } from "@/lib/attachment";
 
 const createTxSchema = z.object({
   walletId: z.string().min(1, "Dompet wajib dipilih"),
@@ -73,7 +74,8 @@ export async function GET(request: Request) {
     take: 250,
   });
 
-  return NextResponse.json(serializeDecimals({ transactions }));
+  const normalizedTransactions = transactions.map((t) => normalizeTransactionAttachment(t));
+  return NextResponse.json(serializeDecimals({ transactions: normalizedTransactions }));
 }
 
 export async function POST(request: Request) {
@@ -150,5 +152,11 @@ export async function POST(request: Request) {
     return { transaction, wallet: updatedWallet };
   });
 
-  return NextResponse.json(serializeDecimals(result), { status: 201 });
+  return NextResponse.json(
+    serializeDecimals({
+      transaction: normalizeTransactionAttachment(result.transaction),
+      wallet: result.wallet,
+    }),
+    { status: 201 }
+  );
 }

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { QuickAddModal } from "@/components/QuickAddModal";
+import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
 import { Modal } from "@/components/ui/Modal";
+import { AttachmentKind } from "@/lib/attachment";
 import { TRANSACTION_TYPE_META } from "@/lib/constants";
 import { formatDateID, formatIDR } from "@/lib/money";
 import {
@@ -13,6 +15,7 @@ import {
   ArrowRightLeft,
   Loader2,
   Megaphone,
+  Eye,
 } from "lucide-react";
 
 interface TxItem {
@@ -23,6 +26,7 @@ interface TxItem {
   description: string;
   notes: string | null;
   attachmentUrl: string | null;
+  attachmentType?: AttachmentKind | null;
   adPlatform: string | null;
   isVoid: boolean;
   voidReason: string | null;
@@ -49,6 +53,7 @@ export default function TransaksiPage() {
   const [voidTarget, setVoidTarget] = useState<TxItem | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [voiding, setVoiding] = useState(false);
+  const [previewTarget, setPreviewTarget] = useState<TxItem | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -297,15 +302,16 @@ export default function TransaksiPage() {
 
                     <div className="flex items-center gap-1">
                       {t.attachmentUrl && (
-                        <a
-                          href={t.attachmentUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400"
-                          title="Lihat Bukti Struk"
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTarget(t)}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-medium inline-flex items-center gap-1.5 transition"
+                          title="Lihat Preview Bukti Struk"
                         >
-                          <Paperclip className="w-4 h-4" />
-                        </a>
+                          <Paperclip className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Bukti</span>
+                          <Eye className="w-3.5 h-3.5 sm:hidden" />
+                        </button>
                       )}
                       {!t.settlement && (
                         <button
@@ -332,6 +338,20 @@ export default function TransaksiPage() {
         onClose={() => setQuickOpen(false)}
         defaultTab={quickTab}
         onSuccess={loadData}
+      />
+
+      {/* Attachment Preview Lightbox */}
+      <AttachmentPreviewModal
+        open={Boolean(previewTarget?.attachmentUrl)}
+        onClose={() => setPreviewTarget(null)}
+        url={previewTarget?.attachmentUrl || null}
+        title={previewTarget ? `Bukti: ${previewTarget.description}` : "Preview Bukti Transaksi"}
+        fileName={
+          previewTarget
+            ? `${previewTarget.description} (${formatDateID(previewTarget.transactionDate)})`
+            : undefined
+        }
+        kind={previewTarget?.attachmentType || undefined}
       />
 
       {/* Void Confirmation Modal */}

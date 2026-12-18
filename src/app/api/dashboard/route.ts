@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth, serializeDecimals } from "@/lib/api";
 import { calculateSampleRoi, toDecimal } from "@/lib/money";
 import { PLATFORM_META } from "@/lib/constants";
+import { normalizeTransactionAttachment } from "@/lib/attachment";
 
 export async function GET() {
   const { session, errorResponse } = await requireAuth();
@@ -380,7 +381,7 @@ export async function GET() {
       },
       sampleHighlights,
       envelopes,
-      recentTransactions: transactions.slice(0, 8),
+      recentTransactions: transactions.slice(0, 8).map((t) => normalizeTransactionAttachment(t)),
     })
   );
 }

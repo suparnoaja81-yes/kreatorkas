@@ -1,9 +1,82 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
+import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
+import { detectAttachmentKind, formatFileSize } from "@/lib/attachment";
 import { formatIDR } from "@/lib/money";
-import { Camera, Loader2, ArrowRightLeft, Upload, CheckCircle2 } from "lucide-react";
+import {
+  Camera,
+  Loader2,
+  ArrowRightLeft,
+  Upload,
+  CheckCircle2,
+  Eye,
+  Trash2,
+  FileText,
+  Image as ImageIcon,
+} from "lucide-react";
+
+async function compressImageIfNeeded(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") {
+    return file;
+  }
+  // Skip compression for already small images (< 700 KB)
+  if (file.size <= 700 * 1024) {
+    return file;
+  }
+
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1600;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objectUrl);
+            if (!blob || blob.size >= file.size) {
+              resolve(file);
+              return;
+            }
+            const baseName = file.name.replace(/\.[^.]+$/, "");
+            resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+          },
+          "image/jpeg",
+          0.82
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
 
 interface WalletOption {
   id: string;
@@ -62,9 +135,38 @@ export function QuickAddModal({
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
   const [attachmentUrl, setAttachmentUrl] = useState("");
+  const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null);
+  const [attachmentName, setAttachmentName] = useState("");
+  const [attachmentSize, setAttachmentSize] = useState<number>(0);
+  const [attachmentMime, setAttachmentMime] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (attachmentPreviewUrl?.startsWith("blob:")) {
+        URL.revokeObjectURL(attachmentPreviewUrl);
+      }
+    };
+  }, [attachmentPreviewUrl]);
+
+  function clearAttachment() {
+    if (attachmentPreviewUrl?.startsWith("blob:")) {
+      URL.revokeObjectURL(attachmentPreviewUrl);
+    }
+    setAttachmentUrl("");
+    setAttachmentPreviewUrl(null);
+    setAttachmentName("");
+    setAttachmentSize(0);
+    setAttachmentMime("");
+    setPreviewOpen(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
+  }
 
   useEffect(() => {
     setTab(defaultTab);
@@ -122,21 +224,54 @@ export function QuickAddModal({
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selectedFile = e.target.files?.[0];
+    // Reset input value so picking the same file again still triggers onChange
+    e.target.value = "";
+    if (!selectedFile) return;
+
     setUploading(true);
     setError("");
+
+    let localPreview: string | null = null;
     try {
+      const fileToUpload = await compressImageIfNeeded(selectedFile);
+
+      // Show immediate local preview right away while uploading
+      if (attachmentPreviewUrl?.startsWith("blob:")) {
+        URL.revokeObjectURL(attachmentPreviewUrl);
+      }
+      localPreview = URL.createObjectURL(fileToUpload);
+      setAttachmentPreviewUrl(localPreview);
+      setAttachmentName(fileToUpload.name);
+      setAttachmentSize(fileToUpload.size);
+      setAttachmentMime(fileToUpload.type);
+
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", fileToUpload);
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
+        if (localPreview) URL.revokeObjectURL(localPreview);
+        setAttachmentPreviewUrl(null);
+        setAttachmentUrl("");
+        setAttachmentName("");
+        setAttachmentSize(0);
+        setAttachmentMime("");
         setError(data.error || "Gagal unggah struk");
         return;
       }
+
       setAttachmentUrl(data.url);
+      setAttachmentName(data.name || fileToUpload.name);
+      setAttachmentSize(data.size || fileToUpload.size);
+      setAttachmentMime(data.mimeType || fileToUpload.type);
     } catch {
+      if (localPreview) URL.revokeObjectURL(localPreview);
+      setAttachmentPreviewUrl(null);
+      setAttachmentUrl("");
+      setAttachmentName("");
+      setAttachmentSize(0);
+      setAttachmentMime("");
       setError("Gagal mengunggah file.");
     } finally {
       setUploading(false);
@@ -209,7 +344,7 @@ export function QuickAddModal({
       setAdminFee("0");
       setDescription("");
       setNotes("");
-      setAttachmentUrl("");
+      clearAttachment();
       setSampleProductId("");
       setAdPlatform("");
       window.dispatchEvent(new CustomEvent("kreatorkas:refresh"));
@@ -223,6 +358,7 @@ export function QuickAddModal({
   }
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
@@ -538,40 +674,171 @@ export function QuickAddModal({
           />
         </div>
 
-        {/* Camera / Receipt Upload */}
+        {/* Camera / Receipt Upload + Live Preview */}
         {tab !== "TRANSFER" && (
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Bukti Struk / Mutasi (Kamera HP atau File)
+          <div className="space-y-2.5">
+            <label className="block text-xs font-medium text-slate-300">
+              Bukti Struk / Mutasi (JPG, PNG, WebP, atau PDF)
             </label>
-            <div className="flex items-center gap-2">
-              <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-dashed border-slate-700 text-xs text-slate-300 cursor-pointer transition">
-                {uploading ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                ) : attachmentUrl ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+
+            {/* Hidden file inputs: 1 for general file/gallery picker, 1 for direct mobile camera */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+
+            {!attachmentPreviewUrl && !attachmentUrl ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="sm:col-span-2 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-dashed border-slate-700 text-xs text-slate-300 cursor-pointer transition disabled:opacity-60"
+                >
+                  {uploading ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                  ) : (
+                    <Upload className="w-4 h-4 text-emerald-400" />
+                  )}
+                  <span>{uploading ? "Mengunggah..." : "Pilih File (JPG, PNG, PDF)"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-dashed border-slate-700 text-xs text-slate-300 cursor-pointer transition disabled:opacity-60"
+                >
+                  <Camera className="w-4 h-4 text-sky-400" />
+                  <span>Foto Kamera</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-slate-900/90 border border-slate-700/80 overflow-hidden">
+                {/* Inline Visual Preview */}
+                {detectAttachmentKind(
+                  attachmentPreviewUrl || attachmentUrl,
+                  attachmentMime
+                ) === "image" ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewOpen(true)}
+                    className="relative group w-full bg-slate-950/90 flex items-center justify-center overflow-hidden border-b border-slate-800 max-h-52 cursor-pointer"
+                    title="Klik untuk memperbesar dan cek bukti"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={attachmentPreviewUrl || attachmentUrl}
+                      alt={attachmentName || "Preview Bukti Transaksi"}
+                      className="max-h-52 w-full object-contain"
+                    />
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition flex items-center justify-center">
+                      <span className="opacity-0 group-hover:opacity-100 transition px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-lg">
+                        <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                        Perbesar &amp; Cek Bukti
+                      </span>
+                    </div>
+                    {uploading && (
+                      <div className="absolute inset-0 bg-black/60 flex items-center justify-center gap-2 text-xs text-white font-medium">
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                        Mengunggah...
+                      </div>
+                    )}
+                  </button>
                 ) : (
-                  <>
-                    <Camera className="w-4 h-4 text-emerald-400" />
-                    <Upload className="w-3.5 h-3.5 text-slate-400" />
-                  </>
+                  <div className="p-3 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-10 h-10 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+                        <FileText className="w-5 h-5 text-rose-400" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-white truncate">
+                          {attachmentName || "Dokumen Lampiran.pdf"}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          Dokumen PDF {attachmentSize ? `• ${formatFileSize(attachmentSize)}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewOpen(true)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview PDF
+                    </button>
+                  </div>
                 )}
-                <span>
-                  {uploading
-                    ? "Mengunggah..."
-                    : attachmentUrl
-                    ? "Lampiran tersimpan (klik untuk ganti)"
-                    : "Foto Struk / Pilih File (JPG, PNG, PDF)"}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf"
-                  capture="environment"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
+
+                {/* File info & action bar */}
+                <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {uploading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    )}
+                    <div className="min-w-0 flex items-center gap-1.5 text-[11px] text-slate-300">
+                      {detectAttachmentKind(
+                        attachmentPreviewUrl || attachmentUrl,
+                        attachmentMime
+                      ) === "image" ? (
+                        <ImageIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      )}
+                      <span className="truncate max-w-[160px] sm:max-w-[200px]">
+                        {attachmentName || "Lampiran siap"}
+                      </span>
+                      {attachmentSize > 0 && (
+                        <span className="text-slate-500 shrink-0">
+                          ({formatFileSize(attachmentSize)})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewOpen(true)}
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] font-medium inline-flex items-center gap-1 transition"
+                    >
+                      <Eye className="w-3 h-3" />
+                      Cek
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition disabled:opacity-60"
+                    >
+                      Ganti
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploading}
+                      onClick={clearAttachment}
+                      className="p-1 rounded-lg hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 transition disabled:opacity-60"
+                      title="Hapus Lampiran"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -598,5 +865,15 @@ export function QuickAddModal({
         </div>
       </form>
     </Modal>
+
+    <AttachmentPreviewModal
+      open={previewOpen}
+      onClose={() => setPreviewOpen(false)}
+      url={attachmentPreviewUrl || attachmentUrl || null}
+      title="Preview Bukti Transaksi (Belum Disimpan)"
+      fileName={attachmentName || undefined}
+      mimeType={attachmentMime || undefined}
+    />
+    </>
   );
 }

@@ -1,16 +1,24 @@
 import { NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
-import path from "path";
-import crypto from "crypto";
 import { jsonError, requireAuth } from "@/lib/api";
 
-const ALLOWED_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "application/pdf",
-]);
-const MAX_SIZE = 5 * 1024 * 1024; // 5MB
+const ALLOWED_TYPES: Record<string, string> = {
+  "image/jpeg": "image/jpeg",
+  "image/jpg": "image/jpeg",
+  "image/png": "image/png",
+  "image/webp": "image/webp",
+  "application/pdf": "application/pdf",
+};
+
+const MAX_SIZE = 3 * 1024 * 1024; // 3MB (aman di bawah batas payload serverless Vercel)
+
+function detectMimeFromFilename(filename: string): string | null {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return null;
+}
 
 export async function POST(request: Request) {
   const { session, errorResponse } = await requireAuth();
@@ -23,30 +31,22 @@ export async function POST(request: Request) {
       return jsonError("File lampiran tidak ditemukan");
     }
 
-    if (!ALLOWED_TYPES.has(file.type)) {
+    const normalizedMime =
+      ALLOWED_TYPES[file.type.toLowerCase()] || detectMimeFromFilename(file.name);
+
+    if (!normalizedMime) {
       return jsonError("Format file harus JPG, PNG, WebP, atau PDF");
     }
     if (file.size > MAX_SIZE) {
-      return jsonError("Ukuran file maksimal 5 MB");
+      return jsonError("Ukuran file maksimal 3 MB (foto besar otomatis dikompresi oleh aplikasi)");
     }
 
-    const extMap: Record<string, string> = {
-      "image/jpeg": ".jpg",
-      "image/png": ".png",
-      "image/webp": ".webp",
-      "application/pdf": ".pdf",
-    };
-
-    const ext = extMap[file.type] || ".bin";
-    const filename = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-    const uploadDir = path.join(process.cwd(), "public", "uploads");
-    await mkdir(uploadDir, { recursive: true });
-
     const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(path.join(uploadDir, filename), buffer);
+    const dataUrl = `data:${normalizedMime};base64,${buffer.toString("base64")}`;
 
     return NextResponse.json({
-      url: `/uploads/${filename}`,
+      url: dataUrl,
+      mimeType: normalizedMime,
       name: file.name,
       size: file.size,
     });
